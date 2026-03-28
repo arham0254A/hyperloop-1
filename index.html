@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hyperloop Control Panel</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-cyan: #22d3ee;
+            --accent-red: #ef4444;
+            --accent-amber: #f59e0b;
+        }
+
+        * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0; padding: 20px;
+            display: flex; justify-content: center; align-items: center;
+            min-height: 100vh;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            max-width: 900px; width: 100%;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+        }
+
+        h2 { margin-top: 0; color: var(--text-muted); font-size: 1.2rem; text-transform: uppercase; letter-spacing: 1px;}
+
+        /* Controls */
+        .control-group { margin-bottom: 20px; }
+        .control-group label { display: block; margin-bottom: 8px; color: var(--text-muted); }
+        
+        input[type="range"] { width: 100%; cursor: pointer; }
+        
+        button {
+            width: 100%; padding: 15px;
+            border: none; border-radius: 8px;
+            font-size: 1.1rem; font-weight: bold;
+            cursor: pointer; transition: 0.2s;
+        }
+        .btn-power { background: var(--accent-cyan); color: #000; }
+        .btn-power.off { background: #475569; color: #fff; }
+        .btn-danger { background: var(--accent-red); color: white; margin-top: 20px; }
+        .btn-danger:hover { background: #dc2626; box-shadow: 0 0 15px rgba(239, 68, 68, 0.5); }
+
+        /* Telemetry */
+        .telemetry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .metric { background: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; border-left: 4px solid var(--accent-cyan); }
+        .metric.warning { border-left-color: var(--accent-amber); color: var(--accent-amber); }
+        .metric.critical { border-left-color: var(--accent-red); color: var(--accent-red); animation: pulse 1s infinite; }
+        .metric-value { font-size: 2rem; font-weight: bold; margin: 5px 0; font-family: monospace; }
+        .metric-label { font-size: 0.85rem; color: var(--text-muted); }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .dashboard { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+        <div class="panel">
+            <h2>Command Module</h2>
+            <div class="control-group">
+                <button id="powerBtn" class="btn-power off">SYSTEM OFFLINE</button>
+            </div>
+            <div class="control-group">
+                <label for="speedSlider">Target Speed: <span id="targetSpeedLabel">0</span> km/h</label>
+                <input type="range" id="speedSlider" min="0" max="1200" value="0" disabled>
+            </div>
+            <button id="eBrakeBtn" class="btn-danger">EMERGENCY BRAKE</button>
+        </div>
+
+        <div class="panel">
+            <h2>Live Telemetry</h2>
+            <div class="telemetry-grid">
+                <div class="metric" id="cardSpeed">
+                    <div class="metric-label">Actual Speed</div>
+                    <div class="metric-value"><span id="valSpeed">0</span><span style="font-size:1rem"> km/h</span></div>
+                </div>
+                <div class="metric" id="cardPressure">
+                    <div class="metric-label">Cabin Pressure</div>
+                    <div class="metric-value"><span id="valPressure">1.00</span><span style="font-size:1rem"> atm</span></div>
+                </div>
+                <div class="metric" id="cardLevitation">
+                    <div class="metric-label">Levitation Gap</div>
+                    <div class="metric-value"><span id="valLevitation">0.0</span><span style="font-size:1rem"> mm</span></div>
+                </div>
+                <div class="metric" id="cardStatus">
+                    <div class="metric-label">System Status</div>
+                    <div class="metric-value" style="font-size: 1.2rem; margin-top: 15px;" id="valStatus">OFFLINE</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State Management
+        const state = {
+            isPowered: false,
+            isEmergency: false,
+            targetSpeed: 0,
+            actualSpeed: 0,
+            pressure: 1.0,
+            levitation: 0.0
+        };
+
+        // DOM Elements
+        const powerBtn = document.getElementById('powerBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const eBrakeBtn = document.getElementById('eBrakeBtn');
+        const targetSpeedLabel = document.getElementById('targetSpeedLabel');
+        
+        const valSpeed = document.getElementById('valSpeed');
+        const valPressure = document.getElementById('valPressure');
+        const valLevitation = document.getElementById('valLevitation');
+        const valStatus = document.getElementById('valStatus');
+        const cardSpeed = document.getElementById('cardSpeed');
+
+        // Event Listeners
+        powerBtn.addEventListener('click', () => {
+            if (state.isEmergency) return; // Prevent power on during emergency
+            state.isPowered = !state.isPowered;
+            
+            if (state.isPowered) {
+                powerBtn.textContent = "SYSTEM ACTIVE";
+                powerBtn.classList.remove('off');
+                speedSlider.disabled = false;
+                valStatus.textContent = "NOMINAL";
+                valStatus.style.color = "var(--accent-cyan)";
+            } else {
+                powerBtn.textContent = "SYSTEM OFFLINE";
+                powerBtn.classList.add('off');
+                speedSlider.disabled = true;
+                state.targetSpeed = 0; // Force deceleration
+                speedSlider.value = 0;
+                targetSpeedLabel.textContent = "0";
+                valStatus.textContent = "OFFLINE";
+                valStatus.style.color = "var(--text-muted)";
+            }
+        });
+
+        speedSlider.addEventListener('input', (e) => {
+            state.targetSpeed = parseInt(e.target.value);
+            targetSpeedLabel.textContent = state.targetSpeed;
+        });
+
+        eBrakeBtn.addEventListener('click', () => {
+            state.isEmergency = true;
+            state.isPowered = false;
+            state.targetSpeed = 0;
+            
+            speedSlider.value = 0;
+            speedSlider.disabled = true;
+            targetSpeedLabel.textContent = "0";
+            
+            powerBtn.textContent = "SYSTEM LOCKED";
+            powerBtn.classList.add('off');
+            
+            valStatus.textContent = "EMERGENCY";
+            valStatus.style.color = "var(--accent-red)";
+            document.querySelectorAll('.metric').forEach(m => m.classList.add('critical'));
+            
+            // Allow reset after 5 seconds
+            setTimeout(() => {
+                state.isEmergency = false;
+                valStatus.textContent = "OFFLINE";
+                valStatus.style.color = "var(--text-muted)";
+                powerBtn.textContent = "SYSTEM OFFLINE";
+                document.querySelectorAll('.metric').forEach(m => m.classList.remove('critical'));
+            }, 5000);
+        });
+
+        // Simulation Loop (runs every 100ms)
+        setInterval(() => {
+            // 1. Simulate Speed (Inertia chasing target)
+            if (state.actualSpeed < state.targetSpeed) {
+                state.actualSpeed += 5; // Acceleration rate
+            } else if (state.actualSpeed > state.targetSpeed) {
+                state.actualSpeed -= state.isEmergency ? 15 : 4; // Braking rate (faster in emergency)
+            }
+            
+            // Random fluctuations (Noise)
+            let speedDisplay = Math.max(0, state.actualSpeed + (state.isPowered && state.actualSpeed > 0 ? (Math.random() * 4 - 2) : 0));
+            
+            // 2. Simulate Pressure & Levitation based on state
+            if (state.isPowered) {
+                state.pressure = 1.0 + (Math.random() * 0.04 - 0.02);
+                state.levitation = state.actualSpeed > 100 ? 15.0 + (Math.random() * 0.8 - 0.4) : 0.0;
+            } else {
+                // Return to ambient/resting state gradually
+                state.pressure += (1.0 - state.pressure) * 0.1;
+                state.levitation *= 0.8;
+            }
+
+            // Update UI
+            valSpeed.textContent = speedDisplay.toFixed(0);
+            valPressure.textContent = state.pressure.toFixed(2);
+            valLevitation.textContent = state.levitation.toFixed(1);
+
+            // Edge Case / Visual Feedback: High Speed Warning
+            if (speedDisplay > 1000) {
+                cardSpeed.classList.add('warning');
+            } else {
+                cardSpeed.classList.remove('warning');
+            }
+
+        }, 100);
+    </script>
+</body>
+</html>
